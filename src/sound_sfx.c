@@ -1,6 +1,7 @@
 #include <string.h>
 #include <kernel.h>
 #include <stdlib.h>
+#include <malloc.h>
 #include <unistd.h>
 #include <stdio.h>
 #include <stdbool.h>
@@ -36,22 +37,50 @@ Sfx* sound_sfx_load(const char* path) {
     }
 
 	FILE* adpcm;
-	Sfx *snd = malloc(sizeof(Sfx));
+	Sfx *snd;
 	int size;
 	u8* buffer;
 
 	adpcm = fopen(path, "rb");
+	if (!adpcm)
+		return NULL;
 
 	fseek(adpcm, 0, SEEK_END);
 	size = ftell(adpcm);
 	fseek(adpcm, 0, SEEK_SET);
 
-	buffer = (u8*)malloc(size);
+	snd = malloc(sizeof(Sfx));
+	if (!snd || size <= 16) {
+		free(snd);
+		fclose(adpcm);
+		return NULL;
+	}
+
+	// audsrv_load_adpcm SIF-DMAs this buffer to the IOP straight from RAM
+	// (sceSifSetDma, no cache writeback). Without the sync, the lines fread
+	// left dirty in the 8 KB D-cache -- the sample's tail, with its end/loop
+	// flags -- reach the SPU2 as stale bytes: noise, and voices stuck looping
+	// garbage. PCSX2 doesn't model the D-cache. The DMA also wants qword
+	// alignment and reads whole qwords.
+	buffer = (u8*)memalign(64, (size + 63) & ~63);
+	if (!buffer) {
+		free(snd);
+		fclose(adpcm);
+		return NULL;
+	}
 
 	fread(buffer, 1, size, adpcm);
 	fclose(adpcm);
 
-	audsrv_load_adpcm(&snd->sound, buffer, size);
+	SyncDCache(buffer, buffer + ((size + 63) & ~63) - 1);
+
+	// Fails when the SPU2 RAM is full (audsrv only appends); the voice would
+	// otherwise play nothing, with a pitch read from garbage.
+	if (audsrv_load_adpcm(&snd->sound, buffer, size) != AUDSRV_ERR_NOERROR) {
+		free(buffer);
+		free(snd);
+		return NULL;
+	}
 
     snd->sample_rate = (snd->sound.pitch * 48000) / 4096;
     snd->volume = 100;
@@ -61,6 +90,20 @@ Sfx* sound_sfx_load(const char* path) {
 }
 
 void sound_sfx_free(Sfx* snd) {
+    // A voice may still be running this sample, and its SPU2 RAM can be
+    // handed to the next upload: silence it, and forget the channel.
+    for (int i = 0; i < sfx_channels_size; i++) {
+        if (sfx_channels[i] == snd) {
+            sound_sfx_channel_volume(i, 0, 0);
+            sfx_channels[i] = NULL;
+        }
+    }
+
+    // audsrv keys samples by this struct's EE address. Without the free, a
+    // later Sfx malloc'd at the same address is taken as already loaded:
+    // nothing is uploaded and the old sound plays.
+    audsrv_free_adpcm(&snd->sound);
+
     free(snd->sound.buffer);
     snd->sound.buffer = NULL;
     free(snd);
@@ -89,11 +132,11 @@ void sound_sfx_channel_volume(int channel, int volume, int pan) {
 }
 
 static int sound_get_adpcm_duration(Sfx *snd) {
-    return (adpcm_header(snd)->samples / snd->sample_rate) * 1000;
+    return (int)(((uint64_t)adpcm_header(snd)->samples * 1000) / snd->sample_rate);
 }
 
 int sound_sfx_length(Sfx *snd) {
-    return sound_get_adpcm_duration(&snd->sound);
+    return sound_get_adpcm_duration(snd);
 }
 
 bool sound_sfx_is_playing(Sfx *snd, int channel) {

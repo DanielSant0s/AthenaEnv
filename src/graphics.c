@@ -1304,10 +1304,13 @@ void set_register(int reg_id, uint64_t data) {
  
 	owl_add_cnt_tag(packet, 3, 0);
 
+	// FLUSH: on hardware VIF1 reaches this DIRECT while VU1 may still be
+	// running the last MSCNT chunk of the previous draw, and the new state
+	// would apply to that chunk's XGKICK. PCSX2 runs VU1 instantly.
 	owl_add_uint(packet, VIF_CODE(0, 0, VIF_NOP, 0));
 	owl_add_uint(packet, VIF_CODE(0, 0, VIF_NOP, 0));
-	owl_add_uint(packet, VIF_CODE(0, 0, VIF_NOP, 0));
-	owl_add_uint(packet, VIF_CODE(2, 0, VIF_DIRECT, 0)); 
+	owl_add_uint(packet, VIF_CODE(0, 0, VIF_FLUSH, 0));
+	owl_add_uint(packet, VIF_CODE(2, 0, VIF_DIRECT, 0));
 
 	owl_add_tag(packet, GIF_AD, VU_GS_GIFTAG(1, 1, NULL, 0, 0, 0, 1));
 
@@ -1990,6 +1993,12 @@ void init_screen(GSCONTEXT *gsGlobal)
     set_buffer_attributes(gsGlobal);
 
     GS_RESET();
+
+    // GIF MODE survives from whatever ran before (OSD, wLaunchELF). IMT=1
+    // lets PATH1/PATH2 cut into PATH3 IMAGE uploads every 8 qwords, and a
+    // DIRECT that sets BITBLTBUF/TRX* (inline CLUT uploads, depth blits)
+    // then hijacks the texture transfer in progress. M3R=0: PATH3 unmasked.
+    *(volatile uint32_t *)0x10003010 = 0; // GIF_MODE
 
     __asm__("sync.p; nop;");
 

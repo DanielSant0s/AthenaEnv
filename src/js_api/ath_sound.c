@@ -151,17 +151,23 @@ static JSValue js_sound_sfx_load(JSContext *ctx, JSValue this_val, int argc, JSV
         return JS_EXCEPTION;
 
 	path = JS_ToCString(ctx, argv[0]);
-	snd->sfx = athena_sfx_load(path);
-	JS_FreeCString(ctx, path);
-
-	if (!snd->sfx)
+	if (!path)
 		goto sfx_fail;
+	snd->sfx = athena_sfx_load(path);
+
+	if (!snd->sfx) {
+		JS_ThrowInternalError(ctx, "Sfx: could not load '%s'", path);
+		JS_FreeCString(ctx, path);
+		goto sfx_fail;
+	}
+	JS_FreeCString(ctx, path);
 
     JS_SetOpaque(obj, snd);
     return obj;
 
  sfx_fail:
     js_free(ctx, snd);
+    JS_FreeValue(ctx, obj);
     return JS_EXCEPTION;
 }
 

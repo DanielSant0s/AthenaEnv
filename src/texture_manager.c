@@ -315,15 +315,16 @@ static inline struct SVramBlock *
 _blockSplitFreeAligned(struct SVramBlock * block, unsigned int size, unsigned int aligned_start)
 {
 	struct SVramBlock * pNewBlock;
-	struct SVramBlock * pAlignmentBlock = NULL;
 
 	if (aligned_start > block->iStart) {
 		unsigned int pad = aligned_start - block->iStart;
-		pAlignmentBlock = _blockCreate(block->iStart, pad);
-		_blockInsertAfter(block, pAlignmentBlock);
-
-		block->iStart = aligned_start;
-		block->iSize -= pad;
+		// Keep the padding BEFORE the aligned allocation. _blockMergeFree
+		// relies on address order; appending this lower-address range after
+		// the allocation lets a later merge span live (even locked) VRAM.
+		pNewBlock = _blockCreate(aligned_start, block->iSize - pad);
+		block->iSize = pad;
+		_blockInsertAfter(block, pNewBlock);
+		block = pNewBlock;
 	}
 
 	if (block->iSize > size) {

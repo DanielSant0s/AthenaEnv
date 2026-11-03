@@ -24,3 +24,9 @@ src/exports.c
 
 RENDER_3D_ANALYSIS.md
 *.pyc
+
+# ION League is a separate project; its sources live here only to build/test.
+/examples/ion_league/
+/scripts/run-ion-league.ps1
+/tools/ion_*
+/tools/*_ion_*

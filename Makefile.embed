@@ -29,7 +29,11 @@ $(EE_EMBED_DIR)libsd.c: $(PS2SDK)/iop/irx/libsd.irx | $(EE_EMBED_DIR)
 $(EE_EMBED_DIR)usbd.c: $(PS2SDK)/iop/irx/usbd.irx | $(EE_EMBED_DIR)
 	$(BIN2S) $< $@ usbd_irx
 
-$(EE_EMBED_DIR)audsrv.c: $(PS2SDK)/iop/irx/audsrv.irx | $(EE_EMBED_DIR)
+# ps2sdk's audsrv with an ADPCM allocator that reuses freed SPU2 RAM.
+iop_modules/audsrv/audsrv.irx: iop_modules/audsrv
+	$(MAKE) -C $<
+
+$(EE_EMBED_DIR)audsrv.c: iop_modules/audsrv/audsrv.irx | $(EE_EMBED_DIR)
 	$(BIN2S) $< $@ audsrv_irx
 
 $(EE_EMBED_DIR)bdm.c: $(PS2SDK)/iop/irx/bdm.irx | $(EE_EMBED_DIR)

@@ -458,6 +458,7 @@ clean:
 	rm -rf $(EE_OBJ_DIR)
 	rm -rf $(EE_EMBED_DIR)
 	$(MAKE) -C iop_modules/ds34usb clean
+	$(MAKE) -C iop_modules/audsrv clean
 	$(MAKE) -C iop_modules/ds34bt clean
 	$(MAKE) -C ee_modules/loader clean
 	$(MAKE) -C ee_modules/bearssl clean

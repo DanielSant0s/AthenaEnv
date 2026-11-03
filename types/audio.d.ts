@@ -43,7 +43,11 @@ declare class SoundSfx {
     volume: number;
     /** -100 (left) to 100 (right), 0 is center. */
     pan: number;
-    /** -100 to 100, 0 is default. */
+    /**
+     * Descriptor pitch, -100 to 100, default 0.
+     * @remarks The bundled audsrv caches pitch at load time; modifying this
+     * descriptor does not alter SPU playback. Use offline rate variants.
+     */
     pitch: number;
 }
 
