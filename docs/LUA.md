@@ -53,7 +53,7 @@ Every global module from the JS runtime exists under the same name: `Screen`, `I
 | JavaScript | Lua |
 |---|---|
 | `new Image(path)` | `Image(path)` |
-| `ArrayBuffer`, `Float32Array`, `DataView` | `Buffer(size)` with `getU8/I8/U16/I16/U32/I32/F32` and matching setters, `fill`, `copy`, `#buf` |
+| `ArrayBuffer`, `Float32Array`, `DataView` | `Buffer(size)` with `getU8`, `getI8`, `getU16`, `getI16`, `getU32`, `getI32`, `getF32`, the matching `setU8`…`setF32`, `fill`, `copy`, `#buf` (also `buf.byteLength`) |
 | `System.JS_BUFFER` (in `nativeCall`) | `System.T_BUFFER` |
 | `matrix[0]`..`matrix[15]` | `matrix[1]`..`matrix[16]` |
 | `v1.add(v2)` | `v1 + v2` (also `-`, `*`, `/`, unary `-`, `==`) |
@@ -64,7 +64,6 @@ Every global module from the JS runtime exists under the same name: `Screen`, `I
 | `async function` / `await` | `async(fn)`, `await(x)`, `sleep(ms)` (coroutines, see below) |
 | `JSON.parse` / `JSON.stringify` | same, plus `JSON.null` and `JSON.array(t)` |
 | `std.reload(script)` | `System.reload(script)` |
-| `Camera` USB module | `EyeToy` |
 | `Thread` (EE thread) | `Thread(fn)`, cooperative (see below) |
 | `import ... from 'athena_network.erl'` | nothing: first use of `Network`/`Request`/... loads the module |
 | `import { x } from 'lib.js'` | `local lib = require "lib"` (`?.lua`, `?/init.lua` from the boot folder) |
@@ -74,6 +73,13 @@ Every global module from the JS runtime exists under the same name: `Screen`, `I
 **Numbers.** Integers are 32-bit and wrap on overflow. `//` is integer division and `&`, `|`, `~`, `<<`, `>>` are native bitwise operators. Floats are single precision.
 
 **Locals.** Lua allows at most 200 local variables per function, and the main chunk of a script counts as one function. Large scripts should group helpers in tables or `do ... end` blocks (`starfox.lua` does this).
+
+**Lua-only additions.** A few calls exist only in Lua:
+
+* `os.millis()` – Milliseconds of CPU time since boot, as an integer. `os.sleepms(ms)` blocks for `ms` milliseconds.
+* `v:unpack()` on `Vector2`, `Vector3` and `Vector4` returns the components as multiple values: `local x, y, z = v:unpack()`.
+* `space:raycast(ox, oy, oz, dx, dy, dz [, length = 1000 [, backfaceCull = false]])` on a `Physics` space casts a ray without creating a `GeomRay`. With `backfaceCull`, triangles facing away from the ray are ignored. Returns `nil` on a miss, or `{ position, normal, depth, triangle, geom }`.
+* `img.delayed` – Read-only. `true` when the texture lives in RAM and the texture manager uploads it to VRAM when drawn, `false` when it stays resident in VRAM.
 
 ## Main loop, timers and coroutines
 

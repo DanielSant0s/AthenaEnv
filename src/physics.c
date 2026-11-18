@@ -138,6 +138,7 @@ static inline int vu0_aabb_overlap(const VECTOR a_min, const VECTOR a_max,
         "vsub.xyz $vf5, $vf2, $vf3\n" /* a_max - b_min */
         "vsub.xyz $vf6, $vf4, $vf1\n" /* b_max - a_min */
         "vmini.xyz $vf7, $vf5, $vf6\n" /* min(a_max - b_min, b_max - a_min) */
+        "vadd.xyz $vf7, $vf7, $vf0\n"  /* MINI leaves the MAC flags alone: set them from the min */
         "vnop\n"
         "vnop\n"
         "vnop\n"

@@ -355,6 +355,22 @@ void (*render_funcs[])(athena_object_data *obj, int pass_state) = {
 // skinned vertex is a convex combination of points each inside one M_i(box).
 // Corner-by-corner, not centre+extent: the latter only holds for rigid matrices
 // and would under-cover a skeleton carrying scale.
+// Hands the pose update_bone_transforms just built to VU1: copied into the
+// slot the last-but-one update used (its chain is long sent), so the one the
+// previous frame's chain may still be reading is left alone.
+static void render_publish_bones(athena_object_data *obj) {
+	const int slot = obj->bone_slot ^ 1;
+	const size_t size = obj->data->skeleton->bone_count * sizeof(MATRIX);
+	if (!size)
+		return;
+	if (obj->bones_queued[slot] && !owl_generation_read(obj->bones_queued_gen[slot]))
+		owl_wait_generation(obj->bones_queued_gen[slot]);
+	memcpy(obj->bone_dma[slot], obj->bone_matrices, size);
+	// DMA_REF'd, never read back by the EE: write it out of the D-cache.
+	SyncDCache(obj->bone_dma[slot], (uint8_t *)obj->bone_dma[slot] + size - 1);
+	obj->bone_slot = slot;
+}
+
 static void render_update_skinned_bounds(athena_object_data *obj) {
 	athena_render_data *data = obj->data;
 	uint32_t bone_count = data->skeleton->bone_count;
@@ -438,10 +454,9 @@ static void render_object_impl(athena_object_data *obj) {
 	if (obj->data->skeleton && obj->bone_matrices && obj->bones_updated_frame != g_render_frame) {
 		prof_push(PROF_ANIM);
 		process_animation(obj);
-		if (obj->bones_queued && !owl_generation_read(obj->bones_queued_gen))
-			owl_wait_generation(obj->bones_queued_gen);
 		update_bone_transforms(obj);
 		render_update_skinned_bounds(obj);
+		render_publish_bones(obj);
 		obj->bones_updated_frame = g_render_frame;
 		prof_pop();
 	}
@@ -596,7 +611,13 @@ void new_render_object(athena_object_data *obj, athena_render_data *data) {
 		memset(&obj->anim_controller, 0, sizeof(obj->anim_controller));
 
 		obj->bones = (athena_bone_transform*)memalign(16, data->skeleton->bone_count * sizeof(athena_bone_transform));
-		obj->bone_matrices = (MATRIX*)memalign(16, data->skeleton->bone_count * sizeof(MATRIX));
+		// The EE's palette, then the two DMA slots, each on its own cache lines.
+		const uint32_t bone_count = data->skeleton->bone_count;
+		obj->bone_matrices = (MATRIX*)memalign(64, 3 * bone_count * sizeof(MATRIX));
+		obj->bone_dma[0] = obj->bone_matrices + bone_count;
+		obj->bone_dma[1] = obj->bone_matrices + 2 * bone_count;
+		obj->bones_queued[0] = obj->bones_queued[1] = 0;
+		obj->bone_slot = 1;  // the first publish fills slot 0
 
 		// Per-object, not per-render_data: two RenderObjects sharing one
 		// skinned RenderData play different animations, so they cannot share
@@ -612,6 +633,7 @@ void new_render_object(athena_object_data *obj, athena_render_data *data) {
 
 		update_bone_transforms(obj);
 		render_update_skinned_bounds(obj);
+		render_publish_bones(obj);
 	}
 
 	obj->position[0] = 0.0f;
@@ -1294,9 +1316,9 @@ typedef enum {
 } eChainKind;
 
 // Bakes one contiguous DMA_CALL sub-chain per material group: all chunks of a
-// material run back-to-back inside a single DMA_CALL, with VIF_FLUSHA + texture
-// XGKICK only on the first chunk of each material and VIF_FLUSH + VIF_MSCNT on
-// subsequent chunks so VIF1/VU1/GS double-buffering streams at full hardware speed.
+// material run back-to-back inside a single DMA_CALL, with VIF_FLUSH + MSCAL +
+// texture XGKICK only on the first chunk of each material and VIF_FLUSH +
+// VIF_MSCNT on subsequent chunks.
 static void render_build_chain(athena_object_data *obj, athena_chain_cache *chain,
                                int pass_state, int batch_size, int mpg_addr,
                                eChainKind kind) {
@@ -1465,15 +1487,16 @@ static void render_build_chain(athena_object_data *obj, athena_chain_cache *chai
 			if (texcoords)
 				owl_add_unpack_data_ref_packed(&chain_pkt, dst_uvs, &texcoords[idxs_drawn], count, UNPACK_V2_16, sizeof(athena_compact_uv), 1, 0);
 
-			// Only the first chunk of a material needs FLUSHA + MSCALF (to wait for any
-			// async PATH3 texture upload queued before this material and make each
-			// sub-mesh self-contained for frustum culling). Subsequent chunks of the
-			// same material use FLUSH + MSCNT so VU1/GIF double-buffering streams at peak speed.
+			// The first chunk of a material restarts the program (MSCAL: each
+			// sub-mesh is self-contained for frustum culling); later ones
+			// continue it (MSCNT). FLUSH, not FLUSHA: a texture upload waits on
+			// PATH3 in the per-frame stream (render_trigger_texture_upload),
+			// so a resident texture doesn't drain PATH3 at every material.
 			owl_add_cnt_tag(&chain_pkt, 1, owl_vif_code_double(VIF_CODE(0, 0, VIF_NOP, 0), VIF_CODE(0, 0, VIF_NOP, 0)));
-			owl_add_uint(&chain_pkt, VIF_CODE(0, 0, (chunk_in_mat == 0 ? VIF_FLUSHA : VIF_FLUSH), 0));
+			owl_add_uint(&chain_pkt, VIF_CODE(0, 0, VIF_FLUSH, 0));
 			owl_add_uint(&chain_pkt, VIF_CODE(0, 0, VIF_NOP, 0));
 			owl_add_uint(&chain_pkt, VIF_CODE(count, 0, VIF_ITOP, 0));
-			owl_add_uint(&chain_pkt, VIF_CODE(mpg_addr, 0, (chunk_in_mat == 0 ? VIF_MSCALF : VIF_MSCNT), 0));
+			owl_add_uint(&chain_pkt, VIF_CODE(mpg_addr, 0, (chunk_in_mat == 0 ? VIF_MSCAL : VIF_MSCNT), 0));
 
 			chunk_in_mat++;
 			int step = CHUNK_STEP(count, idxs_to_draw);
@@ -1582,6 +1605,9 @@ static void render_update_mat_giftags(athena_chain_cache *chain, athena_render_d
 	SyncDCache(&slot[1], &slot[4]);
 }
 
+// The MARK's interrupt queues the PATH3 upload; FLUSHA then holds the
+// material's chunks (and the draws still using that VRAM) until it is done.
+// The chains themselves only FLUSH, so a resident texture costs no PATH3 drain.
 static inline void render_trigger_texture_upload(owl_packet *packet, int texture_id) {
 	if (texture_id == -1)
 		return;
@@ -1589,6 +1615,9 @@ static inline void render_trigger_texture_upload(owl_packet *packet, int texture
 	owl_add_cnt_tag(packet, 0, owl_vif_code_double(
 		VIF_CODE(0, 0, VIF_NOP, 1),
 		VIF_CODE(texture_id, 0, VIF_MARK, 0)));
+	owl_add_cnt_tag(packet, 0, owl_vif_code_double(
+		VIF_CODE(0, 0, VIF_NOP, 0),
+		VIF_CODE(0, 0, VIF_FLUSHA, 0)));
 }
 
 static inline int render_object_lighting_qwc(bool specular) {
@@ -1961,9 +1990,10 @@ static void draw_vu1_pass(athena_object_data *obj, int pass_state,
 		uint32_t bone_cnt = data->skeleton->bone_count;
 		if (bone_cnt > MAX_VU1_BONES)
 			bone_cnt = MAX_VU1_BONES;
-		owl_add_unpack_data_ref(packet, VU1_BONE_MATRICES_ADDR, (void*)obj->bone_matrices, bone_cnt * 4, 0);
-		obj->bones_queued_gen = owl_flush_generation();
-		obj->bones_queued = 1;
+		const int slot = obj->bone_slot;
+		owl_add_unpack_data_ref(packet, VU1_BONE_MATRICES_ADDR, (void*)obj->bone_dma[slot], bone_cnt * 4, 0);
+		obj->bones_queued_gen[slot] = owl_flush_generation();
+		obj->bones_queued[slot] = 1;
 	}
 
 	MATRIX local_clip;
@@ -2039,7 +2069,7 @@ static void draw_vu1_pass(athena_object_data *obj, int pass_state,
 				texture_id = texture_manager_bind(gsGlobal, cur_tex, true);
 				tex = cur_tex;
 
-				owl_query_packet(CHANNEL_VIF1, 1);
+				owl_query_packet(CHANNEL_VIF1, 2);
 				render_trigger_texture_upload(packet, texture_id);
 			}
 		}
@@ -2054,7 +2084,10 @@ static void draw_vu1_pass(athena_object_data *obj, int pass_state,
 
 		int clipfan = (int)texture_mapping | ((int)accurate << 1);
 		if (clipfan != prev_clipfan) {
-			owl_query_packet(CHANNEL_VIF1, 2);
+			// Fixed VU address, outside the double buffers: the previous
+			// material's last chunk may still be clipping with it.
+			owl_query_packet(CHANNEL_VIF1, 3);
+			owl_add_cnt_tag(packet, 0, owl_vif_code_double(VIF_CODE(0, 0, VIF_NOP, 0), VIF_CODE(0, 0, VIF_FLUSHE, 0)));
 			emit_clipfan_giftag(packet, data, texture_mapping, accurate);
 			prev_clipfan = clipfan;
 		}

@@ -8,12 +8,12 @@ let v3 = new Vector3(15.0f, 15.0f, 15.0f);
 let v4 = new Vector3(30.0f, 30.0f, 30.0f);
 
 term.log(`Vector3 ${v3.add(v4)}`);
-term.log(`Vector3 dist ${v3.dist(v4)}`);
+term.log(`Vector3 dist ${v3.distance(v4)}`);
 
 let v1 = new Vector2(15.0f, 15.0f);
 let v2 = new Vector2(30.0f, 30.0f);
 
-term.log(`Vectors distance is ${v1.dist(v2)}`);
+term.log(`Vectors distance is ${v1.distance(v2)}`);
 term.log(`Vectors add is ${v1.add(v2)}`);
 term.log(`Vectors sub is ${v1.sub(v2)}`);
 term.log(`Vectors mul is ${v1.mul(v2)}`);

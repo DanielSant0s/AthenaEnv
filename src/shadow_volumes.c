@@ -269,14 +269,12 @@ static struct {
 } s_sv;
 
 static GSSURFACE s_lut_identity = { 0 };
-static GSSURFACE s_lut_zero = { 0 };
 static GSSURFACE s_lut_shadow = { 0 };
 static GSSURFACE s_lut_mask = { 0 };
 static float s_lut_shadow_opacity = -1.0f;
 
 static void sv_init_luts(void) {
 	static uint32_t identity_mem[256] __attribute__((aligned(64)));
-	static uint32_t zero_mem[256] __attribute__((aligned(64)));
 	static uint32_t shadow_mem[256] __attribute__((aligned(64)));
 	static uint32_t mask_mem[256] __attribute__((aligned(64)));
 	if (s_lut_identity.Mem)
@@ -286,10 +284,8 @@ static void sv_init_luts(void) {
 	for (int v = 0; v < 256; v++)
 		lin[v] = v | (v << 8) | (v << 16) | ((uint32_t)v << 24);
 	gs_clut_swizzle_csm1(identity_mem, lin);
-	memset(zero_mem, 0, sizeof(zero_mem));
 
 	s_lut_identity.Mem = identity_mem;
-	s_lut_zero.Mem = zero_mem;
 	s_lut_shadow.Mem = shadow_mem;
 	// 0 (lit) -> alpha 0, any other count -> the alpha bit DATE tests.
 	lin[0] = 0;
@@ -317,6 +313,44 @@ static void sv_shuffle(GSSURFACE *dst, GSSURFACE *src, GSSURFACE *lut, uint32_t 
 	cfg.blend_equation = blend;
 	cfg.z_test_method = DEPTH_ALWAYS;
 	gs_channel_shuffle_ex(dst, src, lut, &cfg);
+}
+
+// Untextured sprites over the pages the shuffles cover (the rect rounded out
+// to 64x32), for the steps that never read a texture. Writes only the
+// channels left out of `mask`; no depth test or write.
+static void sv_fill(uint32_t mask, uint64_t rgbaq, uint64_t blend) {
+	const int ctxt = gsGlobal->PrimContext;
+	const int x0 = s_sv.rect[0] & ~63, y0 = s_sv.rect[1] & ~31;
+	const int w = gsGlobal->Width, h = gsGlobal->Height;
+	const int x1 = ((s_sv.rect[2] < w ? s_sv.rect[2] : w) + 63) & ~63;
+	const int y1 = ((s_sv.rect[3] < h ? s_sv.rect[3] : h) + 31) & ~31;
+	const int pages = ((x1 - x0) >> 6) * ((y1 - y0) >> 5);
+	const int regs = 7 + 2 * pages + 5;
+
+	owl_packet *packet = owl_query_packet(CHANNEL_VIF1, regs + 2);
+	owl_add_cnt_tag(packet, regs + 1,
+	                owl_vif_code_double(VIF_CODE(regs + 1, 0, VIF_DIRECT, 0), VIF_CODE(0, 0, VIF_FLUSHA, 0)));
+	owl_add_tag(packet, GIF_AD, GIF_SET_TAG(regs, 1, 0, 0, 0, 1));
+
+	owl_add_tag(packet, GS_XYOFFSET_1 + ctxt, GS_SETREG_XYOFFSET_1(0, 0));
+	owl_add_tag(packet, GS_TEST_1 + ctxt, GS_SETREG_TEST(0, 0, 0, 0, 0, 0, 1, DEPTH_ALWAYS));
+	owl_add_tag(packet, GS_FRAME_1 + ctxt, (s_sv.frame & 0xFFFFFFFFull) | ((uint64_t)mask << 32));
+	owl_add_tag(packet, GS_ZBUF_1 + ctxt, (s_sv.zbuf & 0xFFFFFFFFull) | (1ull << 32));
+	owl_add_tag(packet, GS_ALPHA_1 + ctxt, blend);
+	owl_add_tag(packet, GS_PRIM, GS_SETREG_PRIM(GS_PRIM_SPRITE, 0, 0, 0, blend ? 1 : 0, 0, 0, ctxt, 0));
+	owl_add_tag(packet, GS_RGBAQ, rgbaq);
+	for (int y = y0; y < y1; y += 32) {
+		for (int x = x0; x < x1; x += 64) {
+			owl_add_tag(packet, GS_XYZ2, GS_SETREG_XYZ(x << 4, y << 4, 0));
+			owl_add_tag(packet, GS_XYZ2, GS_SETREG_XYZ((x + 64) << 4, (y + 32) << 4, 0));
+		}
+	}
+
+	owl_add_tag(packet, GS_XYOFFSET_1 + ctxt, get_register(GS_CACHE_XYOFFSET + ctxt));
+	owl_add_tag(packet, GS_TEST_1 + ctxt, get_register(GS_CACHE_TEST + ctxt));
+	owl_add_tag(packet, GS_FRAME_1 + ctxt, get_register(GS_CACHE_FRAME + ctxt));
+	owl_add_tag(packet, GS_ZBUF_1 + ctxt, get_register(GS_CACHE_ZBUF + ctxt));
+	owl_add_tag(packet, GS_ALPHA_1 + ctxt, get_register(GS_CACHE_ALPHA + ctxt));
 }
 
 bool shadow_volumes_begin(const int *rect) {
@@ -355,7 +389,7 @@ bool shadow_volumes_begin(const int *rect) {
 	// Save red, then zero it: the stencil starts at 0 everywhere.
 	sv_flush();
 	sv_shuffle(&s_sv.zv, &s_sv.fb, &s_lut_identity, CHANNEL_SHUFFLE_RED, CHANNEL_SHUFFLE_ALPHA, 0);
-	sv_shuffle(&s_sv.fb, &s_sv.fb, &s_lut_zero, CHANNEL_SHUFFLE_RED, CHANNEL_SHUFFLE_RED, 0);
+	sv_fill(0xFFFFFF00u, GS_SETREG_RGBAQ(0, 0, 0, 0x80, 0), 0);
 
 	// Red only, modulo 256, depth tested but not written.
 	gsGlobal->PrimAlphaEnable = GS_SETTING_ON;
@@ -398,8 +432,7 @@ void shadow_volumes_end(float opacity) {
 	sv_shuffle(&s_sv.fb, &s_sv.fb, &s_lut_shadow, CHANNEL_SHUFFLE_RED, CHANNEL_SHUFFLE_ALPHA, 0);
 	sv_shuffle(&s_sv.fb, &s_sv.zv, &s_lut_identity, CHANNEL_SHUFFLE_ALPHA, CHANNEL_SHUFFLE_RED,
 	           ALPHA_EQUATION(SRC_RGB, ZERO_RGB, DST_ALPHA, ZERO_RGB, 0));
-	sv_shuffle(&s_sv.fb, &s_sv.fb, &s_lut_identity, CHANNEL_SHUFFLE_RED, CHANNEL_SHUFFLE_GREEN | CHANNEL_SHUFFLE_BLUE,
-	           ALPHA_EQUATION(DST_RGB, ZERO_RGB, DST_ALPHA, ZERO_RGB, 0));
+	sv_fill(0xFF0000FFu, GS_SETREG_RGBAQ(0, 0, 0, 0x80, 0), ALPHA_EQUATION(DST_RGB, ZERO_RGB, DST_ALPHA, ZERO_RGB, 0));
 
 	gsGlobal->PrimAlphaEnable = s_sv.abe;
 	set_screen_param(ALPHA_BLEND_EQUATION, s_sv.alpha);

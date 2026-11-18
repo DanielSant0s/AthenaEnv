@@ -436,12 +436,8 @@ declare const Lights: LightsModule;
 // ---------------------------------------------------------------------------
 
 /**
- * The 3D scene camera. Not to be confused with AthenaEnv's separate USB
- * webcam `Camera` module (`src/js_api/ath_camera.c`) — both are registered
- * under the native module name `"Camera"`; when both are compiled in
- * (`ATHENA_GRAPHICS` + `ATHENA_CAMERA`), which one `globalThis.Camera`
- * resolves to depends on native module registration order. This
- * declaration documents the 3D scene camera.
+ * The 3D scene camera. The USB camera (EyeToy) is the separate `Webcam`
+ * module.
  */
 declare namespace Camera {
     function position(x: number, y: number, z: number): void;

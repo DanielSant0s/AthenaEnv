@@ -1,6 +1,29 @@
 # Math API
 
-`Vector4`, `Matrix4`, `Color`.
+`Vector2`, `Vector3`, `Vector4`, `Matrix4`, `Color`.
+
+## Vector2 and Vector3 Modules
+
+**Construction:**
+```js
+let v2 = new Vector2(x, y);
+let v3 = new Vector3(x, y, z);
+```
+
+**Properties:**
+
+* `x`, `y` (and `z` on Vector3) - Vector components.
+
+**Methods** (the argument is a vector of the same type):
+
+* `norm()` - Get vector length/norm.
+* `dot(vec)` - Calculate vector dot product.
+* `cross(vec)` - Cross product. On Vector3 it returns a new Vector3; on Vector2 it returns a number, the 2D "perp dot" product `x1*y2 - y1*x2`.
+* `distance(vec)` - Distance between the two vectors.
+* `distance2(vec)` - Squared distance (no square root; cheaper for comparisons).
+* `add(vec)`, `sub(vec)` - Return a new vector, the sum or difference.
+* `mul(vec)`, `div(vec)` - Return a new vector, the component-wise product or division.
+* `toString()` - Returns the components as text, for logging.
 
 ## Vector4 Module
 
@@ -28,6 +51,7 @@ let test = new Vector4(0.0, 0.0, 0.0, 1.0);
 * `mul(vec2)` - Returns a new vector, the component-wise product of this vector and `vec2`.
 * `div(vec2)` - Returns a new vector, the component-wise division of this vector by `vec2`.
 * `equals(vec2)` - Returns true if every component matches `vec2`.
+* `toString()` - Returns the components as text, for logging.
 
 ## Matrix4 Module
 
@@ -55,6 +79,7 @@ let mat = new Matrix4(); // No arguments means identity matrix.
 * `identity()` - Put matrix identity.
 * `mul(mat)` - Returns a new matrix, the product of this matrix and `mat`.
 * `equals(mat)` - Returns true if every element matches `mat`.
+* `toString()` - Returns the 16 elements as text, for logging.
 
 Matrix4 components can also be accessed as an array: `mat[n]` from 0 to 15.
 

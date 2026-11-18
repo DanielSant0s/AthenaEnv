@@ -236,6 +236,7 @@ static JSValue js_checkValidDisc(JSContext *ctx, JSValue this_val, int argc, JSV
 		case SCECdDETCTDVDS:
 		case SCECdDETCTDVDD:
 			result = 1;
+			break;
 		case SCECdNODISC:
 		case SCECdDETCT:
 		case SCECdUNKNOWN:

@@ -144,7 +144,7 @@ Represents a constraint between two bodies.
 * `setHinge2Anchor(x, y, z)`
 * `setHinge2Axis1(x, y, z)`
 * `setHinge2Axis2(x, y, z)`
-* `AddHinge2Torques(t1, t2)`
+* `addHinge2Torques(t1, t2)`
 * `getHinge2Anchor()`
 * `getHinge2Axis1()`
 * `getHinge2Axis2()`
@@ -163,8 +163,8 @@ Represents a constraint between two bodies.
 * `getUniversalAxis2()`
 * `getUniversalAngle1()`
 * `getUniversalAngle2()`
-* `getUniversalAngle1Rate1()`
-* `getUniversalAngle2Rate2()`
+* `getUniversalAngle1Rate()`
+* `getUniversalAngle2Rate()`
 
 ### Fixed Joint
 

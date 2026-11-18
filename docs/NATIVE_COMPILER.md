@@ -245,6 +245,29 @@ Native.benchmark(nativeFunc, iterations) → number
 Native.disassemble(nativeFunc) → string
 ```
 
+### Dynamic arrays
+
+Compiled functions with a `DynamicInt32Array`, `DynamicUint32Array` or `DynamicFloat32Array` argument receive a `NativeDynamicArray*` that native code can grow (push, insert, resize...). JS cannot build one directly, so these helpers allocate it, read it back and free it. The array is passed around as an integer handle (its address).
+
+```javascript
+// type: 'int'/'int32', 'uint'/'uint32' or 'float'/'float32'. capacity defaults to 16.
+Native.createDynamicArray(type, capacity?) → handle
+
+Native.dynArrayLength(handle) → number           // current element count
+Native.dynArrayGet(handle, index) → number       // RangeError past the end
+Native.dynArrayFree(handle) → void               // the handle is invalid afterwards
+```
+
+```javascript
+// collect: a function compiled with args ['DynamicInt32Array', 'int'] that appends to the array
+const out = Native.createDynamicArray('int');
+collect(out, 10);
+for (let i = 0; i < Native.dynArrayLength(out); i++) console.log(Native.dynArrayGet(out, i));
+Native.dynArrayFree(out);
+```
+
+The handle is a raw address: it is not garbage-collected and is not checked. Passing a freed or made-up handle crashes, and every array must be freed with `dynArrayFree`.
+
 ---
 
 ## Intermediate Representation (IR)

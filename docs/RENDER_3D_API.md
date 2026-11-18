@@ -15,6 +15,8 @@ Screen.setMode(canvas);
 ## Render module
 
 * `Render.init()` – Initializes internal renderer state (GS/VU microprograms, materials cache). Call once during boot.
+* `Render.stats()` – Counters since the last reset: `{ drawCalls, triangles, culled, fastClip }`. `culled` counts objects skipped by frustum culling and `fastClip` the groups that took the fast clipping path.
+* `Render.resetStats()` – Zeroes those counters. `Render.begin()` already does it once per frame.
 * `Render.begin()` – Starts a render pass: resets `Render.stats()`, marks the VU1 view block stale, and re-uploads static lighting. Call it once per frame before the first 3D draw. Skeletal animation does not depend on it — a pose advances once per `Screen.flip()`, and every camera pass in that frame (the main view and a shadow view) shares that pose.
 * `Render.setView(fov = 60, nearClip = 1.0, farClip = 2000.0, width = 0.0, height = 0.0)` – Configures the default projection matrix. Width/height override the auto-derived aspect ratio when non-zero.
 * `Render.materialColor(r, g, b, alpha = 1.0)` – Convenience helper that returns a `{r,g,b,a}` color object for materials.
@@ -42,6 +44,7 @@ just pass the image as a second argument if you want to use it. */
 * `getTexture(id)` - Gets the nth texture object from the model.
 * `setTexture(id, texture)` - Changes or sets the nth texture on models.
 * `free()` - Free asset content immediately. This is a way to quickly free stuff from memory, but you can also wait for the garbage collector, so it's not mandatory.
+* `updateMaterial(index, props)` - Changes fields of material `index` in place and returns `index`. `props` takes any of `ambient`, `diffuse`, `specular`, `emission`, `transmittance`, `transmission_filter` (`{r, g, b}` from 0 to 1, as `Render.materialColor` returns; a missing component becomes 0 and alpha is ignored), `shininess` (0–255), `refraction` (0.1–4), `disolve` (0–1) and `bump_scale` (-10–10); values outside those ranges are clamped and keys left out are not changed. Throws `RangeError` for an index past the last material. Cheaper than rebuilding the `materials` array, so it suits per-frame effects like a pulsing emission.
 * `freeze()` - Drops the CPU float vertex source after the VU1 compact buffers are cooked. Returns `false` when a buffer is shared (a shallow `clone()`, or `shareBuffers`) and cannot be released. Use it for meshes that will never be read back and are not collision trimeshes. Skinned meshes are a normal case: they animate through bone matrices, not by rewriting `positions`. Leaving a mesh unfrozen is also fine — the automatic compactor LZ4-compresses those same arrays after they go idle and restores them if script or physics needs them. See [Automatic EE RAM compaction](CORE_API.md#automatic-ee-ram-compaction).
 
 **Properties:**
@@ -110,6 +113,7 @@ and the individual object matrices */
 
 * `render()` - Draws the object on screen.
 * `renderBounds(color)` - Draws object bounding box in the given color.
+* `setPosition(x, y, z)` / `setRotation(x, y, z)` / `setScale(x, y, z)` - Same as assigning `position`, `rotation` or `scale`, without building an `{x, y, z}` object on every call. Prefer them in per-frame code.
 * `setCollision(geom)` - Attaches a `Physics` collision geometry (`Geom`) to this object (pass `null` to detach).
 * `setPhysics(body)` - Attaches a `Physics` rigid body (`Body`) to this object (pass `null` to detach).
 * `free()` - Free asset content immediately. This is a way to quickly free stuff from memory, but you can also wait for the garbage collector, so it's not mandatory.
@@ -118,13 +122,15 @@ and the individual object matrices */
 
 * `playAnim(anim, loop)` - Play animation on a skinned RenderObject. The clip advances on the EE clock, once per displayed frame, the first time the object is drawn after `Screen.flip()`. Extra draws in the same frame reuse the bone palette.
 * `isPlayingAnim(anim)` - Returns true if anim is being played. Omit `anim` to test whether any clip is current.
+* `getBoneTransform(name)` - Looks up a bone by name and returns `{ matrix, position, rotation, index }`: `matrix` is a live `Matrix4` view of that bone's entry in `bone_matrices`, `position` (`{x, y, z}`) and `rotation` (quaternion, `{x, y, z, w}`) are its current local pose, and `index` is the bone index. Returns `undefined` when the bone does not exist or the object is not skinned. Useful to attach something to a hand or a weapon slot.
 
 **Properties:**
 
 * `position` - Object with x, y and z keys that stores the object position. Default is `{x:0, y:0, z:0}`.
 * `rotation` - Object with x, y and z keys that stores the object rotation. Default is `{x:0, y:0, z:0}`.
-* `scale` - Object with x, y and z keys that stores the object scale. Default is `{x:0, y:0, z:0}`.
+* `scale` - Object with x, y and z keys that stores the object scale. Default is `{x:1, y:1, z:1}`.
 * `transform`: Matrix4 - Object RTS transform matrix.
+* `frustumCull` - When `true` (the default), `render()` skips the object if its bounding box is entirely off-screen. Skinned objects are tested against their animated box. Set it to `false` when the drawn geometry can leave `RenderData.bounds`, for example when a script rewrites shared vertex positions without updating `bounds`.
 
 **Properties (skinned):**
 * `bone_matrices`: Matrix4[] - Array of Matrix4 containing the current bone state.
@@ -239,13 +245,19 @@ loader.process();
 * `Camera.dolly(distance)`
 * `Camera.zoom(distance)`
 * `Camera.update()` - Update camera state (must be called every frame).
+* `Camera.save()` - Returns the camera state as a plain object: `{ position, target, up, local_up }`, each `{x, y, z}`.
+* `Camera.restore(state)` - Sets the camera back to a state from `save()`. `up` and `local_up` are optional and default to `{x:0, y:1, z:0}`, so `{ position, target }` alone also works. Handy to render a second view (a mirror, a minimap) and then return to the main one.
 
 ## Lights
 
 You have 4 lights to use in 3D scenes, use `set` to configure them.
 
+* `let id = Lights.new()` – Allocates the next light and returns its id, or `-1` when all 4 are in use. A new light is directional, pointing along +Y.
 * `Lights.set(id, attribute, x, y, z)`
-  * Available light attributes: `Lights.DIRECTION`, `Lights.AMBIENT`, `Lights.DIFFUSE`
+  * `Lights.DIRECTION` – Makes the light directional, along `(x, y, z)`.
+  * `Lights.POSITION` – Makes the light a point light at `(x, y, z)` in world space.
+  * `Lights.ATTENUATION` – Makes the light a point light and sets its falloff `k`: intensity is `1 / (1 + k·d²)` at distance `d`. `k` is taken from `z`, or from `y` or `x` when the later ones are 0 (`Lights.set(id, Lights.ATTENUATION, 0, 0, 0.02)`). A point light without it uses `0.02`.
+  * `Lights.AMBIENT`, `Lights.DIFFUSE`, `Lights.SPECULAR` – Colors as `r, g, b` from 0 to 1. Specular only affects `Render.PL_SPECULAR` meshes.
 
 ## Shadows module
 
@@ -267,6 +279,7 @@ Creates a new shadow projector using the specified texture for the shadow appear
 
 **Methods:**
 
+* `setTransform(matrix)` - Sets the projector transform directly from a `Matrix4` or any 16-element array, instead of building it from `position`, `rotation` and `scale`. Assigning any of those properties afterwards rebuilds the transform from them and discards this matrix.
 * `setSize(width, height)` - Set the shadow projection area size in world units.
 * `setGrid(gridX, gridZ)` - Set the grid resolution for shadow tessellation (minimum 2x2).
 * `setLightDir(x, y, z)` - Set the directional light direction (automatically normalized).

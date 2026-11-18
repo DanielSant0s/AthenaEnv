@@ -404,8 +404,8 @@ Vector2 = {}
 function Vector2:norm() end
 function Vector2:dot(v) end
 function Vector2:cross(v) end
-function Vector2:dist(v) end
-function Vector2:distsqr(v) end
+function Vector2:distance(v) end
+function Vector2:distance2(v) end
 ---@return number, number
 function Vector2:unpack() end
 
@@ -425,8 +425,8 @@ function Vector3:normalize() end
 function Vector3:dot(v) end
 ---@return Vector3
 function Vector3:cross(v) end
-function Vector3:dist(v) end
-function Vector3:distsqr(v) end
+function Vector3:distance(v) end
+function Vector3:distance2(v) end
 ---@return number, number, number
 function Vector3:unpack() end
 
@@ -569,17 +569,17 @@ function Remote.get() end
 function Remote.isActive() end
 
 ---USB camera.
----@class EyeToy
-EyeToy = {}
-function EyeToy.init() end
-function EyeToy.count() end
-function EyeToy.open(index) end
-function EyeToy.close(index) end
-function EyeToy.getStatus(index) end
-function EyeToy.setBandwidth(index, mode) end
-function EyeToy.readPacket(index, buffer) end
-function EyeToy.setLED(index, on) end
-function EyeToy.setConfig(index, ...) end
+---@class Webcam
+Webcam = {}
+function Webcam.init() end
+function Webcam.count() end
+function Webcam.open(index) end
+function Webcam.close(index) end
+function Webcam.getStatus(index) end
+function Webcam.setBandwidth(index, mode) end
+function Webcam.readPacket(index, buffer) end
+function Webcam.setLED(index, on) end
+function Webcam.setConfig(index, ...) end
 
 -- ---------------------------------------------------------------------------
 -- Audio

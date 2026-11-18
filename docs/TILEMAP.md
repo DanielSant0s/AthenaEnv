@@ -37,6 +37,9 @@ const map = new TileMap.Instance({ descriptor, spriteBuffer: sprites });
 
 You still call `TileMap.init()` once at startup and `TileMap.begin()` each frame before drawing instances.
 
+* `TileMap.setCamera(x, y)` – A global offset in pixels added to every sprite of every instance drawn afterwards. It stays until changed. To scroll a level, pass the negated scroll position: `TileMap.setCamera(-scrollX, -scrollY)`. The offset is added on top of the position passed to `instance.render(x, y, zindex)`.
+* `descriptor.materialCount` – Read-only number of materials in a `TileMap.Descriptor`.
+
 ## Updating Sprites In-Place
 
 Grab the native buffer and mutate it through `DataView` or TypedArrays using the shared layout description:

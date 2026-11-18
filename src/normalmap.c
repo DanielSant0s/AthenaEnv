@@ -716,7 +716,7 @@ static void dot3_geometry(athena_object_data *obj, athena_dot3_state *st, eDot3P
 	dot3_flush();
 }
 
-// Uploads the palettes this object's maps use in the given passes.
+// Uploads the palettes this object's maps use in the given passes, if not yet in VRAM.
 static void dot3_upload_palettes(athena_render_data *data, athena_dot3_state *st, eDot3Pass first, eDot3Pass last) {
 	athena_dot3_map *done[8];
 	int done_count = 0;
@@ -729,8 +729,10 @@ static void dot3_upload_palettes(athena_render_data *data, athena_dot3_state *st
 			seen |= (done[k] == map);
 		if (seen)
 			continue;
+		// The palettes never change and stay locked: send each once.
 		for (int p = first; p <= last; p++)
-			gs_upload_clut_inline(&map->pal[p], map->pal[p].Mem);
+			if (!map->pal[p].Vram || (map->pal[p].Vram & TRANSFER_REQUEST_MASK))
+				gs_upload_clut_inline(&map->pal[p], map->pal[p].Mem);
 		if (done_count < 8)
 			done[done_count++] = map;
 	}

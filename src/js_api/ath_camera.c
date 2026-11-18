@@ -78,20 +78,22 @@ static JSValue js_camera_setconfig(JSContext *ctx, JSValue this_val, int argc, J
 
     JS_ToInt32(ctx, &devid, argv[0]);
 
-    if (argc == 3) {
+    /* setConfig(devid [, width, height [, x, y [, framerate [, hdiv, vdiv]]]]):
+     * every group is optional and implies the ones before it, as in Lua. */
+    if (argc >= 3) {
         JS_ToInt32(ctx, &cfg.width, argv[1]);
         JS_ToInt32(ctx, &cfg.height, argv[2]);
     }
 
-    if (argc == 5) {
+    if (argc >= 5) {
         JS_ToInt32(ctx, &cfg.x_offset, argv[3]);
         JS_ToInt32(ctx, &cfg.y_offset, argv[4]);
     }
 
-    if (argc == 6)
+    if (argc >= 6)
         JS_ToInt32(ctx, &cfg.framerate, argv[5]);
 
-    if (argc == 8) {
+    if (argc >= 8) {
         JS_ToInt32(ctx, &cfg.h_divider, argv[6]);
         JS_ToInt32(ctx, &cfg.v_divider, argv[7]);
     }
@@ -119,5 +121,5 @@ static int camera_init(JSContext *ctx, JSModuleDef *m)
 
 JSModuleDef *athena_camera_init(JSContext *ctx)
 {
-    return athena_push_module(ctx, camera_init, module_funcs, countof(module_funcs), "Camera");
+    return athena_push_module(ctx, camera_init, module_funcs, countof(module_funcs), "Webcam");
 }

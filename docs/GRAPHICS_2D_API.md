@@ -84,15 +84,20 @@ async_list.process();
 * `Screen.getFPS(frameIntervalMs = 1000)` – Returns the measured FPS over the given window (requires frame counter enabled).
 * `Screen.getMode()` – Returns the active video mode object: `{ mode, width, height, psm, interlace, field, double_buffering, zbuffering, psmz }`.
 * `Screen.setMode(canvas)` – Applies a video mode previously fetched/edited via `Screen.getMode()`. Also accepts an optional `pass_count` field.
+  * `mode`: `Screen.NTSC`, `Screen.PAL`, `Screen.DTV_480p`, `Screen.DTV_576p`, `Screen.DTV_720p` or `Screen.DTV_1080i`.
+  * `interlace`: `Screen.INTERLACED` or `Screen.PROGRESSIVE`. `field`: `Screen.FIELD` or `Screen.FRAME`.
+  * `psm` (color format): `Screen.CT32`, `Screen.CT24`, `Screen.CT16` or `Screen.CT16S`. `psmz` (depth format): `Screen.Z32`, `Screen.Z24`, `Screen.Z16` or `Screen.Z16S`.
 * `Screen.initBuffers()` – Allocates internal draw/display/depth buffers (required for off-screen rendering APIs).
 * `Screen.resetBuffers()` – Restores the buffers created by `initBuffers()`.
 * `Screen.getBuffer(bufferId)` – Returns the GS surface bound to `DRAW_BUFFER`, `DISPLAY_BUFFER`, or `DEPTH_BUFFER`.
 * `Screen.setBuffer(bufferId, image[, mask = 0])` – Replaces a buffer with a renderable `Image`. Call `Screen.initBuffers()` before using this function.
 * `Screen.channelShuffle(source, lut, inChannel, options)` – Remaps a channel through a LUT. `options.rawSource` / `rawDestination` use CT32 views of the physical bytes without allocating or changing the images; masked alpha writes can reuse the unused Z24 byte while preserving depth. A raw Z source bypasses Morton unswizzling.
+* `Screen.createShuffleLUT(entries?)` / `Screen.updateShuffleLUT(lut, entries)` / `Screen.buildDepthFogLUT(lut, color, start, end, options?)` / `Screen.depthFog(color, start, end, options?)` / `Screen.depthBitShift(bits = 1)` / `Screen.depthInvertBlue()` – Lookup tables and depth-buffer post-processing; see [Channel shuffle and depth effects](#channel-shuffle-and-depth-effects).
 * `Screen.switchContext()` – Toggles between the two GS drawing contexts and returns the active context id.
 * `Screen.flush()` – Forces pending GIF packets to be flushed immediately.
 * `Screen.getParam(param)` / `Screen.setParam(param, value)` – Low-level access to GS render state (alpha/depth/scissor/etc.). Pass either raw integers or helper objects (see below).
 * `Screen.alphaEquation(a, b, c, d, fix)` – Utility that packs the GS alpha-blend formula into a 64-bit value suitable for `Screen.setParam(Screen.ALPHA_BLEND_EQUATION, ...)`.
+* Ready-made blend equations for `ALPHA_BLEND_EQUATION`: `Screen.BLEND_DEFAULT` (normal alpha blending, `(Cs - Cd)·As + Cd`), `Screen.BLEND_ADD` (additive weighted by source alpha, `Cs·As + Cd`) and `Screen.BLEND_ADD_NOALPHA` (plain additive, `Cs + Cd`).
 
 ### Render state parameters
 
@@ -158,6 +163,54 @@ Screen.setParam(Screen.ALPHA_BLEND_EQUATION, NORMAL_BLEND);
 * `Screen.COLOR_CLAMP_MODE`: bool - If true, RGB components will be 0 if negative after alpha-blending, or 0xFF if 0x100 or above. Else, each color component will be ANDed with 0xFF, i.e. they overlap.
 * `Screen.ALPHA_CORRECTION`: bool - If enabled, bit 7 of every alpha value written to a CT32 draw buffer is forced to 1 (current context only). Together with `DST_ALPHA_TEST_ENABLE` it turns the alpha bit into a one-bit stencil: each pixel is written at most once until the alpha is cleared again.
 * `Screen.SCISSOR_BOUNDS` - Object model: `{x1: x_start, y1: y_start, x2: x_end, y2: y_end}`
+
+### Channel shuffle and depth effects
+
+The GS cannot read a single channel of a surface directly, but it can sample one byte per pixel as an 8-bit index into a 256-entry palette (CLUT). `Screen.channelShuffle` uses that: each pixel takes one channel of the source, looks it up in a LUT and writes the resulting color. Pointed at the depth buffer, the channel is a byte of Z, which is how fog, depth of field and depth visualizations are built.
+
+**LUTs** are 16x16 CT32 `Image`s holding 256 colors, one per channel value.
+
+* `Screen.createShuffleLUT(entries?)` – Creates a LUT. Without arguments it is the identity: entry `i` is `Color.new(i, i, i, 128)`.
+* `Screen.updateShuffleLUT(lut, entries)` – Rewrites every entry of an existing LUT and uploads it again.
+
+In both functions, `entries` is a 256-element array, a `Uint32Array` with at least 256 elements, or a function `(i) => color` called once per entry:
+
+```js
+const heat = Screen.createShuffleLUT((b) => Color.new(b, 0, 255 - b, 128));
+```
+
+**Shuffle options:** besides `rawSource` and `rawDestination` (above), the `options` of `channelShuffle` accept:
+
+* `dst` – `Screen.DRAW_BUFFER` (the default), `DISPLAY_BUFFER`, `DEPTH_BUFFER` or an `Image`. `source` accepts the same values and defaults to the depth buffer.
+* `inChannel` – the channel that indexes the LUT: `Screen.CHANNEL_RED`, `CHANNEL_GREEN`, `CHANNEL_BLUE` (the default) or `CHANNEL_ALPHA`. It can also be passed as the third argument.
+* `outMask` – which channels of `dst` are written: `CHANNEL_RGB` (the default), `CHANNEL_ALL` or any `CHANNEL_*` OR-ed together.
+* `alphaBlend` (`true`), `blendEquation` (`Screen.BLEND_DEFAULT`), `alphaTest` (`true`) – How the LUT color is combined with `dst`. With blending on, the LUT alpha is the opacity (`128` is opaque).
+* `zTest` (`false`), `zTestMethod` (`Screen.DEPTH_ALWAYS`), `zRef` – Optional depth test.
+* `x`, `y`, `width`, `height` – Restrict the pass to a rectangle.
+
+**Depth fog:**
+
+* `Screen.depthFog(color, start, end, options?)` – Blends `color` over the draw buffer according to each pixel's distance. Call it after the 3D scene and before the HUD. `start` and `end` are eye-space distances in scene units. The alpha of `color` is the maximum fog opacity (`128` is fully opaque; `0` also means `128`). The LUT is cached and only rebuilt when an argument or the depth format changes. The depth byte read is the top byte of Z: blue for `Z24`, alpha for `Z32`, green for `Z16`.
+* `Screen.buildDepthFogLUT(lut, color, start, end, options?)` – Writes the same fog table into your own LUT, for use with `channelShuffle` (for example to draw the fog somewhere else or with other options).
+
+`options`:
+
+* `near`, `far` – The camera clip planes used to convert depth back to distance. Defaults: the current `Render` near/far.
+* `curve` – `Screen.FOG_LINEAR` (the default), `Screen.FOG_EXP` or `Screen.FOG_EXP2`.
+* `density` – Steepness of the exponential curves (default `1.5`).
+* `skyFog` – Fog opacity, from `0` to `1`, for pixels nothing was drawn on (depth 0, such as the sky). Default `0`.
+* `shift` – Runs `Screen.depthBitShift(shift)` first (0–7) and builds the table for the shifted byte. Use it when the fog range is too close for the plain top byte to resolve it. **This modifies the depth buffer.**
+
+```js
+Screen.depthFog(Color.new(170, 125, 100, 110), 8.5, 36.0, { curve: Screen.FOG_EXP, skyFog: 1.0 });
+```
+
+**Depth buffer operations** (only for `Z24` and `Z32`; both overwrite the depth buffer, so do them after all 3D drawing of the frame):
+
+* `Screen.depthBitShift(bits = 1)` – Shifts the 24-bit depth left by `bits` (1–7) inside the blue byte: blue is doubled `bits` times and the top bits of green are stitched into its bottom. The byte a later `channelShuffle` reads then covers a narrower but more precise depth band. Pixels further away saturate at 255.
+* `Screen.depthInvertBlue()` – Inverts the blue byte of the depth buffer (`255 - b`). Used after `depthBitShift` when a LUT wants near = 0 and far = 255.
+
+See [examples/physics_collision](../examples/physics_collision/main.js) for fog presets, depth of field and depth heatmaps built on these functions.
 
 ## Font module
 

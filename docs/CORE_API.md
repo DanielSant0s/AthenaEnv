@@ -133,6 +133,10 @@ The OS functions usually return 0 if OK or an OS-specific negative error code.
 * `System.rename(source, dest)`
 * `System.sleep(sec)`
 * `System.exitToBrowser()`
+* `System.loadELF(path, args = [], resetIOP = false)` – Replaces AthenaEnv with another ELF, passing `args` (an array of strings) as its `argv`. With `resetIOP` the IOP is rebooted first. It does not return on success.
+* `System.checkValidDisc()` – `1` when the drive holds a readable CD or DVD (PS1, PS2, audio CD, video DVD), `0` otherwise.
+* `System.checkDiscTray()` – `1` when the tray is open, `0` otherwise.
+* `System.getDiscType()` – Disc type code: `1` no disc, `2`–`5` still detecting (any, CD, single-layer DVD, dual-layer DVD), `6` unknown, `7` PS1 CD, `8` PS1 CD with audio, `9` PS2 CD, `10` PS2 CD with audio, `11` PS2 DVD, `12`/`13` ESR DVD (off/on), `14` audio CD, `15` video DVD, `16` unsupported, `-1` when the query fails.
 * `System.setDarkMode(value)`
 * `let temps = System.getTemperature()` — only works with SCPH-500XX and later models.
 * `System.profileStart(hz)` — starts a statistical profiler: a timer interrupt records the interrupted program counter `hz` times per second (default 1000, up to ~10000). Works in both runtimes.
@@ -207,6 +211,8 @@ import * as Archive from 'athena_archive.erl';
 
 * `const module = IOP.newModule(name, data, *options*)` - `data` can be a string when it is a file path or an ArrayBuffer when loading from memory. `options` is an optional object: `{ deps: [moduleId, ...], init: fn, end: fn }`.
 * `IOP.loadModule(module, *args*)` - Loads an IOP module created by `newModule`. `args` is an optional string passed as the module's argument buffer.
+* `const module = IOP.getModule(nameOrId)` - Looks up a module in the registry, whether it was registered with `newModule` or is built in. Returns the same handle `newModule` returns, which `loadModule` accepts. For an unknown name it returns `undefined`, and for an unknown id it returns `0`.
+* `let list = IOP.getModules()` - Every registered module as `[{ name, id }, ...]`, or `undefined` when there are none. The `id` is what `options.deps` and `getModule` take.
 * `IOP.reset()`
 * `let stats = IOP.getMemoryStats()` — `stats.free`, `stats.used`
 

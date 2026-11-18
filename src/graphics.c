@@ -512,7 +512,8 @@ static void gs_perform_channel_copy_page(
     uint32_t destFrameBase,
     uint32_t destTBW,
     uint32_t destPSM,
-    bool flush)
+    bool flush,
+    bool load_clut)
 {
     if (!cc_body_ready)
         cc_build_bodies();
@@ -544,7 +545,7 @@ static void gs_perform_channel_copy_page(
 
     owl_add_tag(packet, GIF_AD, GIF_SET_TAG(hdr_regs, 1, 0, 0, 0, 1));
     owl_add_tag(packet, GS_XYOFFSET_1 + ctxt, GS_SETREG_XYOFFSET_1((CC_ORIGIN - blockX) << 4, (CC_ORIGIN - blockY) << 4));
-    owl_add_tag(packet, GS_TEX0_1 + ctxt, GS_SETREG_TEX0(source_tbp, 1, GS_PSM_T8, tw, th, 1, COLOR_DECAL, palette_tbp, GS_PSM_CT32, 0, 0, 1));
+    owl_add_tag(packet, GS_TEX0_1 + ctxt, GS_SETREG_TEX0(source_tbp, 1, GS_PSM_T8, tw, th, 1, COLOR_DECAL, palette_tbp, GS_PSM_CT32, 0, 0, load_clut ? 1 : 0));
     owl_add_tag(packet, GS_CLAMP_1 + ctxt, GS_SETREG_CLAMP(3, 3, 0xF7, clamp_horz, 0xFD, clamp_vert));
     owl_add_tag(packet, GS_TEXFLUSH, 1);
     owl_add_tag(packet, GS_FRAME_1 + ctxt, GS_SETREG_FRAME(destFrameBase, destTBW, destPSM, frame_mask));
@@ -649,6 +650,8 @@ void gs_channel_shuffle_ex(GSSURFACE *dst, GSSURFACE *source, GSSURFACE *pal, co
     if (endX > dst->Width)  endX = dst->Width;
     if (endY > dst->Height) endY = dst->Height;
 
+    // The palette is the same for every page: load the CLUT buffer once.
+    bool first = true;
     for (uint32_t y = startY; y < endY; y += 32) {
         uint32_t page_row = y >> 5;
         for (uint32_t x = startX; x < endX; x += 64) {
@@ -678,7 +681,8 @@ void gs_channel_shuffle_ex(GSSURFACE *dst, GSSURFACE *source, GSSURFACE *pal, co
             gs_perform_channel_copy_page(
                 in, out, x, y, copy_source,
                 source->Width, source->Height, pal_addr,
-                abe, alpha_eq, dst_fbp, dst_tbw, dst->PSM, false);
+                abe, alpha_eq, dst_fbp, dst_tbw, dst->PSM, false, first);
+            first = false;
         }
     }
 
@@ -881,7 +885,7 @@ static void gs_depth_channel_copy(uint32_t in_channel, uint32_t out_mask, bool a
             gs_perform_channel_copy_page(
                 in_channel, out_mask, x, y, src_tbp + page,
                 width, height, pal_addr,
-                abe, blend, dst_fbp, src_tbw, GS_PSM_CT32, first);
+                abe, blend, dst_fbp, src_tbw, GS_PSM_CT32, first, first);
             first = false;
         }
     }
@@ -1012,9 +1016,9 @@ void gs_depth_bitshift(int shift_bits) {
     uint32_t tbw = depth_buffer.TBW ? depth_buffer.TBW : 1;
     int width = (int)depth_buffer.Width;
     int height = (int)depth_buffer.Height;
-    int stitch = 128 >> shift_bits;
-    if (stitch < 1)
-        stitch = 1;
+    // The N bits shifted into the bottom of blue are green's top N, G >> (8 - N):
+    // blended as G * FIX / 128, FIX = 2^N / 2.
+    int stitch = 1 << (shift_bits - 1);
 
     gs_depth_pass_begin();
 
@@ -1381,8 +1385,8 @@ void page_clear(Color color) {
 
 	owl_add_tag(packet, GIF_AD, VU_GS_GIFTAG(2, 1, NULL, 0, 0, 0, 1));
 	
-	owl_add_tag(packet, GS_TEST_1, get_register(GS_CACHE_TEST+gsGlobal->PrimContext));
-	owl_add_tag(packet, GS_XYOFFSET_1, get_register(GS_CACHE_XYOFFSET+gsGlobal->PrimContext));
+	owl_add_tag(packet, GS_TEST_1+gsGlobal->PrimContext, get_register(GS_CACHE_TEST+gsGlobal->PrimContext));
+	owl_add_tag(packet, GS_XYOFFSET_1+gsGlobal->PrimContext, get_register(GS_CACHE_XYOFFSET+gsGlobal->PrimContext));
 }
 
 void clearScreen(Color color)

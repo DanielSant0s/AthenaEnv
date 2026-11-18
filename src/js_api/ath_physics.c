@@ -1704,7 +1704,7 @@ static const JSCFunctionListEntry js_joint_proto_funcs[] = {
     JS_CFUNC_DEF("setHinge2Anchor", 3, js_joint_set_hinge2_anchor),
     JS_CFUNC_DEF("setHinge2Axis1", 3, js_joint_set_hinge2_axis1),
     JS_CFUNC_DEF("setHinge2Axis2", 3, js_joint_set_hinge2_axis2),
-    JS_CFUNC_DEF("AddHinge2Torques", 2, js_joint_add_hinge2_torques),
+    JS_CFUNC_DEF("addHinge2Torques", 2, js_joint_add_hinge2_torques),
 
     JS_CFUNC_DEF("setUniversalAnchor", 3, js_joint_set_universal_anchor),
     JS_CFUNC_DEF("setUniversalAxis1", 3, js_joint_set_universal_axis1),
@@ -1743,8 +1743,8 @@ static const JSCFunctionListEntry js_joint_proto_funcs[] = {
     JS_CFUNC_DEF("getUniversalAxis2", 0, js_joint_get_universal_axis2),
     JS_CFUNC_DEF("getUniversalAngle1", 0, js_joint_get_universal_angle1),
     JS_CFUNC_DEF("getUniversalAngle2", 0, js_joint_get_universal_angle2),
-    JS_CFUNC_DEF("getUniversalAngle1Rate1", 0, js_joint_get_universal_angle1_rate),
-    JS_CFUNC_DEF("getUniversalAngle2Rate2", 0, js_joint_get_universal_angle2_rate),
+    JS_CFUNC_DEF("getUniversalAngle1Rate", 0, js_joint_get_universal_angle1_rate),
+    JS_CFUNC_DEF("getUniversalAngle2Rate", 0, js_joint_get_universal_angle2_rate),
 
     JS_CFUNC_DEF("getAMotorNumAxes", 0, js_joint_get_amotor_num_axes),
     JS_CFUNC_DEF("getAMotorAxis", 1, js_joint_get_amotor_axis),

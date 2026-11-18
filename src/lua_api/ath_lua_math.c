@@ -107,7 +107,7 @@ static int l_vec2_unpack(lua_State *L)
 
 static const luaL_Reg vec2_methods[] = {
     { "norm", l_vec2_norm }, { "dot", l_vec2_dot }, { "cross", l_vec2_cross },
-    { "dist", l_vec2_dist }, { "distsqr", l_vec2_distsqr }, { "toString", l_vec2_tostring },
+    { "distance", l_vec2_dist }, { "distance2", l_vec2_distsqr }, { "toString", l_vec2_tostring },
     { "add", l_vec2_add }, { "sub", l_vec2_sub }, { "mul", l_vec2_mul }, { "div", l_vec2_div },
     { "equals", l_vec2_eq }, { "unpack", l_vec2_unpack },
     { NULL, NULL }
@@ -243,7 +243,7 @@ static int l_vec3_unpack(lua_State *L)
 
 static const luaL_Reg vec3_methods[] = {
     { "norm", l_vec3_norm }, { "dot", l_vec3_dot }, { "cross", l_vec3_cross },
-    { "dist", l_vec3_dist }, { "distsqr", l_vec3_distsqr }, { "toString", l_vec3_tostring },
+    { "distance", l_vec3_dist }, { "distance2", l_vec3_distsqr }, { "toString", l_vec3_tostring },
     { "add", l_vec3_add }, { "sub", l_vec3_sub }, { "mul", l_vec3_mul }, { "div", l_vec3_div },
     { "equals", l_vec3_eq }, { "normalize", l_vec3_normalize }, { "unpack", l_vec3_unpack },
     { NULL, NULL }

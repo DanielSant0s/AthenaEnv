@@ -16,10 +16,9 @@ declare class Vector2 {
     dot(other: Vector2): number;
     /** 2D "cross product" is a scalar (perp dot product), not a vector — unlike {@link Vector3.cross}. */
     cross(other: Vector2): number;
-    /** @remarks Named `dist`, not `distance` (inconsistent with {@link Vector4.distance}). */
-    dist(other: Vector2): number;
-    /** @remarks Named `distsqr`, not `distance2` (inconsistent with {@link Vector4.distance2}). */
-    distsqr(other: Vector2): number;
+    distance(other: Vector2): number;
+    /** Squared distance. */
+    distance2(other: Vector2): number;
     toString(): string;
 
     add(other: Vector2): Vector2;
@@ -40,10 +39,9 @@ declare class Vector3 {
     dot(other: Vector3): number;
     /** True 3D cross product — returns a new Vector3. */
     cross(other: Vector3): Vector3;
-    /** @remarks Named `dist`, not `distance` (inconsistent with {@link Vector4.distance}). */
-    dist(other: Vector3): number;
-    /** @remarks Named `distsqr`, not `distance2` (inconsistent with {@link Vector4.distance2}). */
-    distsqr(other: Vector3): number;
+    distance(other: Vector3): number;
+    /** Squared distance. */
+    distance2(other: Vector3): number;
     toString(): string;
 
     add(other: Vector3): Vector3;

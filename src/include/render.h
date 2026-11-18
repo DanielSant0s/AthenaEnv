@@ -350,11 +350,15 @@ typedef struct athena_object_data {
     athena_bone_transform *bones;
     MATRIX *bone_matrices;
 
-    // bone_matrices is DMA_REF'd by draw_vu1_pass and rewritten every frame by
-    // update_bone_transforms; with frame overlap the previous frame's chain can
-    // still be reading it. Same scheme as athena_chain_cache.queued_gen.
-    uint32_t bones_queued_gen;
-    int      bones_queued;
+    // The palette VU1 reads: draw_vu1_pass DMA_REFs bone_dma[bone_slot], and
+    // each frame's pose is copied into the other slot, so the EE only waits
+    // for the chain of two updates ago (frame overlap keeps the last one
+    // busy). Same scheme as athena_chain_cache.queued_gen. Both slots live in
+    // the bone_matrices allocation.
+    MATRIX  *bone_dma[2];
+    uint32_t bones_queued_gen[2];
+    int      bones_queued[2];
+    int      bone_slot;
     // One pose per render_begin(), shared by main and shadow camera draws.
     uint32_t bones_updated_frame;
 

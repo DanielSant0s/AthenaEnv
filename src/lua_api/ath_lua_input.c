@@ -316,8 +316,8 @@ void athena_lua_open_input(lua_State *L)
 #endif
 #ifdef ATHENA_CAMERA
     athena_lua_new_module(L, cam_funcs, NULL, NULL);
-    /* "Camera" is the 3D camera module (in JS the 3D one shadows this one). */
-    athena_lua_set_global_module(L, "EyeToy");
+    /* "Camera" is the 3D camera module; the USB camera (EyeToy) is Webcam, as in JS. */
+    athena_lua_set_global_module(L, "Webcam");
 #endif
     (void)L;
 }

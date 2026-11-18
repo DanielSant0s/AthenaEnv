@@ -6,10 +6,10 @@ local term = app.Terminal{ title = "Playground", category = "system", subtitle =
 
 local v3, v4 = Vector3(15.0, 15.0, 15.0), Vector3(30.0, 30.0, 30.0)
 term:log("Vector3 " .. tostring(v3 + v4))
-term:log("Vector3 dist " .. v3:dist(v4))
+term:log("Vector3 dist " .. v3:distance(v4))
 
 local v1, v2 = Vector2(15.0, 15.0), Vector2(30.0, 30.0)
-term:log("Vectors distance is " .. v1:dist(v2))
+term:log("Vectors distance is " .. v1:distance(v2))
 term:log("Vectors add is " .. tostring(v1 + v2))
 term:log("Vectors sub is " .. tostring(v1 - v2))
 term:log("Vectors mul is " .. tostring(v1 * v2))

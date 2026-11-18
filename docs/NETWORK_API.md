@@ -18,6 +18,7 @@ Network.init("192.168.0.10", "255.255.255.0", "192.168.0.1", "192.168.0.1"); //S
 Network.init(); //DHCP Mode, dynamic.
 ```
 * `let conf = Network.getConfig()` — Returns `conf.ip`, `conf.netmask`, `conf.gateway`, `conf.dns`.
+* `let ip = Network.getHostbyName(host)` — Resolves a host name through DNS and returns its IPv4 address as a string, for example `"93.184.216.34"`. Throws when it cannot be resolved. It blocks until the lookup finishes.
 * `Network.deinit()` — Shuts down the network module.
 
 ## Request module
