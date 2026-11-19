@@ -80,8 +80,8 @@ const char *athena_js_globals_prelude(void) {
         "globalThis.Sound = Sound;\n"
 #endif
 #ifdef ATHENA_CAMERA
-        "import * as Camera from 'Camera';\n"
-        "globalThis.Camera = Camera;\n"
+        "import * as Webcam from 'Webcam';\n"
+        "globalThis.Webcam = Webcam;\n"
 #endif
 #ifdef ATHENA_KEYBOARD
         "import * as Keyboard from 'Keyboard';\n"

@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <time.h>
 #include <delaythread.h>
 
 #include <dbgprintf.h>
@@ -16,7 +17,6 @@ static int actuators;
 
 int port, slot;
 
-static int pad_initialized[2] = {0, 0};
 static int last_pad_state[2] = {PAD_STATE_DISCONN, PAD_STATE_DISCONN};
 
 int waitPadReady(int port, int slot)
@@ -52,119 +52,156 @@ int waitPadReady(int port, int slot)
 
 
 /*
- * initializePad()
+ * Pad configuration (DualShock mode, pressure buttons, actuators) as a state
+ * machine. Each command makes the pad go busy for a few frames; waiting for it
+ * inline (the old initializePad) froze the game loop for up to seconds when a
+ * pad was plugged in mid-game. padConfigService() issues at most one command
+ * per call and returns at once, so the per-frame pad update can drive it.
  */
-int initializePad(int port, int slot)
+enum {
+    PADCFG_START = 0,   /* detect modes, request DualShock mode */
+    PADCFG_PRESS,       /* enter pressure mode */
+    PADCFG_ACT,         /* set actuator alignment */
+    PADCFG_FINISH,      /* wait for the last command */
+    PADCFG_DONE,
+};
+
+/* Same budget the blocking waitPadReady had (1000 x 1 ms) for one step. */
+#define PADCFG_STEP_TIMEOUT (CLOCKS_PER_SEC)
+
+static int pad_cfg_step[2] = {PADCFG_START, PADCFG_START};
+static clock_t pad_cfg_since[2] = {0, 0};
+
+/* 1 = ready for the next command, 0 = busy, -1 = disconnected */
+static int padCommandReady(int port, int slot)
 {
+    int state = padGetState(port, slot);
 
-    int ret;
-    int modes;
-    int i;
-    int status;
+    if (state == PAD_STATE_DISCONN)
+        return -1;
+    if (state != PAD_STATE_STABLE && state != PAD_STATE_FINDCTP1)
+        return 0;
+    return padGetReqState(port, slot) != PAD_RSTAT_BUSY;
+}
 
-    if(waitPadReady(port, slot) != 0) {
-        dbgprintf("Pad not ready, skipping initialization\n");
+static int padHasDualShockMode(int port, int slot)
+{
+    int modes = padInfoMode(port, slot, PAD_MODETABLE, -1);
+
+    dbgprintf("pad(%d): %d modes, current %d\n", port, modes,
+              padInfoMode(port, slot, PAD_MODECURID, 0));
+
+    for (int i = 0; i < modes; i++) {
+        if (padInfoMode(port, slot, PAD_MODETABLE, i) == PAD_TYPE_DUALSHOCK)
+            return padInfoMode(port, slot, PAD_MODECUREXID, 0) != 0;
+    }
+    return 0;
+}
+
+/* Advances the configuration of a port by at most one command. Returns 1 once
+ * the pad is configured, 0 while it is busy or disconnected. A disconnect
+ * starts it over, so a pad plugged in again is configured again. */
+int padConfigService(int port, int slot)
+{
+    int ready = padCommandReady(port, slot);
+
+    if (ready < 0) {
+        pad_cfg_step[port] = PADCFG_START;
+        pad_cfg_since[port] = 0;
         return 0;
     }
 
-    // How many different modes can this device operate in?
-    // i.e. get # entrys in the modetable
-    modes = padInfoMode(port, slot, PAD_MODETABLE, -1);
-    dbgprintf("The device has %d modes\n", modes);
+    if (pad_cfg_step[port] == PADCFG_DONE)
+        return 1;
 
-    if (modes > 0) {
-        dbgprintf("( ");
-        for (i = 0; i < modes; i++) {
-            status = padInfoMode(port, slot, PAD_MODETABLE, i);
-            dbgprintf("%d ", status);
+    if (!ready) {
+        clock_t now = clock();
+        if (pad_cfg_since[port] == 0) {
+            pad_cfg_since[port] = now;
+        } else if (now - pad_cfg_since[port] > PADCFG_STEP_TIMEOUT) {
+            dbgprintf("pad(%d): configuration timed out, using it as is\n", port);
+            pad_cfg_step[port] = PADCFG_DONE;
+            return 1;
         }
-        dbgprintf(")");
+        return 0;
     }
+    pad_cfg_since[port] = 0;
 
-    status = padInfoMode(port, slot, PAD_MODECURID, 0);
-    dbgprintf("It is currently using mode %d\n",
-               status);
-
-    // If modes == 0, this is not a Dual shock controller
-    // (it has no actuator engines)
-    if (modes == 0) {
-        dbgprintf("This is a digital controller?\n");
-        return 1;
-    }
-
-    // Verify that the controller has a DUAL SHOCK mode
-    i = 0;
-    do {
-        if (padInfoMode(port, slot, PAD_MODETABLE, i) == PAD_TYPE_DUALSHOCK)
+    switch (pad_cfg_step[port]) {
+    case PADCFG_START:
+        if (!padHasDualShockMode(port, slot)) {
+            dbgprintf("pad(%d): digital or no DualShock mode\n", port);
+            pad_cfg_step[port] = PADCFG_DONE;
             break;
-        i++;
-    } while (i < modes);
-    if (i >= modes) {
-        dbgprintf("This is no Dual Shock controller\n");
-        return 1;
+        }
+        /* MMODE_LOCK: the player can't switch modes with the Analog button */
+        padSetMainMode(port, slot, PAD_MMODE_DUALSHOCK, PAD_MMODE_LOCK);
+        pad_cfg_step[port] = PADCFG_PRESS;
+        break;
+
+    case PADCFG_PRESS:
+        dbgprintf("pad(%d): infoPressMode %d\n", port, padInfoPressMode(port, slot));
+        padEnterPressMode(port, slot);
+        pad_cfg_step[port] = PADCFG_ACT;
+        break;
+
+    case PADCFG_ACT:
+        actuators = padInfoAct(port, slot, -1, 0);
+        dbgprintf("pad(%d): %d actuators\n", port, actuators);
+        if (actuators != 0) {
+            actAlign[0] = 0;   // Enable small engine
+            actAlign[1] = 1;   // Enable big engine
+            actAlign[2] = 0xff;
+            actAlign[3] = 0xff;
+            actAlign[4] = 0xff;
+            actAlign[5] = 0xff;
+            padSetActAlign(port, slot, actAlign);
+            pad_cfg_step[port] = PADCFG_FINISH;
+        } else {
+            pad_cfg_step[port] = PADCFG_DONE;
+        }
+        break;
+
+    case PADCFG_FINISH:
+        pad_cfg_step[port] = PADCFG_DONE;
+        break;
     }
 
-    // If ExId != 0x0 => This controller has actuator engines
-    // This check should always pass if the Dual Shock test above passed
-    ret = padInfoMode(port, slot, PAD_MODECUREXID, 0);
-    if (ret == 0) {
-        dbgprintf("This is no Dual Shock controller??\n");
-        return 1;
+    return pad_cfg_step[port] == PADCFG_DONE;
+}
+
+/*
+ * padConfigFinish(): blocks until the configuration in progress is done.
+ * Returns 0 when no pad answers on the port. For boot, and for calls that
+ * must not race the state machine (Pads.setMode).
+ */
+int padConfigFinish(int port, int slot)
+{
+    for (;;) {
+        if (padConfigService(port, slot))
+            return 1;
+        if (padGetState(port, slot) == PAD_STATE_DISCONN)
+            return 0;
+        DelayThread(1000);
     }
+}
 
-    dbgprintf("Enabling dual shock functions\n");
-
-    // When using MMODE_LOCK, user cant change mode with Select button
-    padSetMainMode(port, slot, PAD_MMODE_DUALSHOCK, PAD_MMODE_LOCK);
-
-    waitPadReady(port, slot);
-    status = padInfoPressMode(port, slot);
-    dbgprintf("infoPressMode: %d\n", status);
-
-    waitPadReady(port, slot);
-    status = padEnterPressMode(port, slot);
-    dbgprintf("enterPressMode: %d\n", status);
-
-    waitPadReady(port, slot);
-    actuators = padInfoAct(port, slot, -1, 0);
-    dbgprintf("# of actuators: %d\n", actuators);
-
-    if (actuators != 0) {
-        actAlign[0] = 0;   // Enable small engine
-        actAlign[1] = 1;   // Enable big engine
-        actAlign[2] = 0xff;
-        actAlign[3] = 0xff;
-        actAlign[4] = 0xff;
-        actAlign[5] = 0xff;
-
-        waitPadReady(port, slot);
-        status = padSetActAlign(port, slot, actAlign);
-        dbgprintf("padSetActAlign: %d\n", status);
-    }
-    else {
-        dbgprintf("Did not find any actuators.\n");
-    }
-
-    waitPadReady(port, slot);
-
-    return 1;
+/*
+ * initializePad(): configures the pad from scratch, blocking. Returns 0 when
+ * no pad answers on the port; padConfigService() picks it up when one is
+ * plugged.
+ */
+int initializePad(int port, int slot)
+{
+    pad_cfg_step[port] = PADCFG_START;
+    pad_cfg_since[port] = 0;
+    return padConfigFinish(port, slot);
 }
 
 void checkPadReconnection(int port, int slot)
 {
-    int current_state = padGetState(port, slot);
-
-    if (current_state == PAD_STATE_DISCONN) {
-        pad_initialized[port] = 0;
-    }
-
-    if ((current_state == PAD_STATE_STABLE || current_state == PAD_STATE_FINDCTP1) &&
-        !pad_initialized[port]) {
-        initializePad(port, slot);
-        pad_initialized[port] = 1;
-    }
-
-    last_pad_state[port] = current_state;
+    last_pad_state[port] = padGetState(port, slot);
+    padConfigService(port, slot);
 }
 
 struct padButtonStatus readPad(int port, int slot)
@@ -220,17 +257,12 @@ void pad_init()
         dbgprintf("padOpenPort failed: %d\n", ret);
     }
 
-    if(initializePad(port, slot)) {
-        pad_initialized[0] = 1;
-    } else {
-        dbgprintf("pad initalization failed!\n");
-    }
+    if (!initializePad(port, slot))
+        dbgprintf("no pad on port 0 yet\n");
 
     if((ret = padPortOpen(1, 0, pad1Buf)) == 0) {
         dbgprintf("padOpenPort failed: %d\n", ret);
     }
     
-    if(initializePad(1, 0)) {
-        pad_initialized[1] = 1;
-    }
+    initializePad(1, 0);
 }

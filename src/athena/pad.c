@@ -12,8 +12,6 @@
 #include <libds34usb.h>
 #endif
 
-static int pad_initialized[2] = {0, 0};
-
 static bool athena_pad_port_connected(int port)
 {
     int state = padGetState(port, 0);
@@ -85,19 +83,11 @@ static void athena_pad_apply_buttons(AthenaPad *pad, const struct padButtonStatu
     pad->ry = buttons->rjoy_v - 127;
 }
 
+/* Non-blocking: a newly plugged pad is configured over the next few calls,
+ * one command per call, instead of stalling the frame. */
 void athena_pad_check_reconnect(int port)
 {
-    int current_state = padGetState(port, 0);
-
-    if (current_state == PAD_STATE_DISCONN)
-        pad_initialized[port] = 0;
-
-    if ((current_state == PAD_STATE_STABLE || current_state == PAD_STATE_FINDCTP1) &&
-        !pad_initialized[port]) {
-        initializePad(port, 0);
-        pad_initialized[port] = 1;
-    }
-
+    padConfigService(port, 0);
 }
 
 AthenaPad *athena_pad_open(int port)
@@ -261,7 +251,9 @@ int athena_pad_active_type(int port)
 
 int athena_pad_set_mode(int port, int mode, bool lock)
 {
-    athena_pad_check_reconnect(port);
+    /* A configuration still in progress would set DualShock mode after this
+     * call and override it: finish it first. setMode already blocks. */
+    padConfigFinish(port, 0);
 
     int state = padGetState(port, 0);
     if (state != PAD_STATE_STABLE && state != PAD_STATE_FINDCTP1)

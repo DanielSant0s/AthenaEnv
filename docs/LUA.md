@@ -20,7 +20,7 @@ The Lua build produces:
 | `athena_archive_lua.erl` | `Archive` |
 | `athena_mpeg_lua.erl` | `Video` |
 
-The relocatable modules work as in the JS build, and `STATIC_NETWORK=1`, `STATIC_ARCHIVE=1` and `STATIC_MPEG_VIDEO=1` link them in instead. Keyboard, mouse and camera are always built in for Lua. The [native compiler](NATIVE_COMPILER.md) is JavaScript-only, since it compiles QuickJS bytecode.
+The relocatable modules work as in the JS build, and `STATIC_NETWORK=1`, `STATIC_ARCHIVE=1` and `STATIC_MPEG_VIDEO=1` link them in instead. Keyboard and mouse are always built in for Lua; the USB camera (`Webcam`) only with `STATIC_CAMERA=1`, as in JS. The [native compiler](NATIVE_COMPILER.md) is JavaScript-only, since it compiles QuickJS bytecode.
 
 The Lua VM is vendored in `src/lua/` and built with `LUA_32BITS` (32-bit integers, single-precision floats), which matches the EE's single-precision FPU.
 

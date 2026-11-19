@@ -138,7 +138,7 @@ See [examples/remote](../examples/remote/main.js) for a working sample.
 
 ## Webcam module
 
-USB camera (EyeToy), a thin wrapper over the PS2SDK `ps2cam` driver. It is only built with `STATIC_CAMERA=1` or `DYNAMIC_CAMERA=1` (see [Building](BUILDING_ATHENA.md)). The module is `Webcam` in both JS and Lua; `Camera` is the [3D camera](RENDER_3D_API.md#camera).
+USB camera (EyeToy), a thin wrapper over the PS2SDK `ps2cam` driver. It is only built with `STATIC_CAMERA=1`, which produces `athena_cam.elf` (see [Building](BUILDING_ATHENA.md)). The module is `Webcam` in both JS and Lua; `Camera` is the [3D camera](RENDER_3D_API.md#camera).
 
 * `Webcam.init(mode = 0)` – Starts the driver.
 * `Webcam.count()` – Number of cameras connected.
