@@ -832,7 +832,9 @@ static void flipScreenDoubleBuffering()
 {	
 	dmaKit_wait(DMA_CHANNEL_GIF, 0);
 	dmaKit_wait(DMA_CHANNEL_VIF1, 0);
-	
+
+	owl_flush_packet();
+
 	set_finish();
 
 	owl_flush_packet();
@@ -858,7 +860,9 @@ static void flipScreenDoubleBufferingPerf()
 
 	dmaKit_wait(DMA_CHANNEL_GIF, 0);
 	dmaKit_wait(DMA_CHANNEL_VIF1, 0);
-	
+
+	owl_flush_packet();
+
 	set_finish();
 
 	owl_flush_packet();
@@ -909,11 +913,15 @@ static void flipScreenSingleBufferingPerfNoVSync()
 
 static void flipScreenDoubleBufferingNoVSync()
 {	
-	owl_flush_packet();
-
 	dmaKit_wait(DMA_CHANNEL_VIF1, 0);
 
 	dmaKit_wait(DMA_CHANNEL_GIF, 0);
+
+	owl_flush_packet();
+
+	set_finish();
+
+	owl_flush_packet();
 
 	if(!gsGlobal->FirstFrame)
 		while(!(GS_CSR_FINISH));
@@ -921,7 +929,7 @@ static void flipScreenDoubleBufferingNoVSync()
 	GS_SETREG_CSR_FINISH(1);
 
 	flip_screen(gsGlobal);
-	//gsKit_queue_exec(gsGlobal);	
+	//gsKit_queue_exec(gsGlobal);
 
 	texture_manager_nextFrame(gsGlobal);
 }
@@ -930,7 +938,9 @@ static void flipScreenDoubleBufferingPerfNoVSync()
 {	
 	dmaKit_wait(DMA_CHANNEL_GIF, 0);
 	dmaKit_wait(DMA_CHANNEL_VIF1, 0);
-	
+
+	owl_flush_packet();
+
 	set_finish();
 
 	owl_flush_packet();
